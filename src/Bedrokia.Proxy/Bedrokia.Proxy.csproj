@@ -8,4 +8,7 @@
   <ItemGroup>
     <ProjectReference Include="..\Bedrokia.Transport.NetherNet\Bedrokia.Transport.NetherNet.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Bedrokia.Proxy.Tests" />
+  </ItemGroup>
 </Project>

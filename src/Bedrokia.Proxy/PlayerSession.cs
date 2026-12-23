@@ -713,7 +713,8 @@ public sealed class PlayerSession
         foreach (var effect in _effects)
             packets.Add(Packets.MobEffect((ulong)_clientSelf, MobEffectAction.Remove, effect, 0, false, 0));
         foreach (var boss in _bossBars)
-            packets.Add(new BedrockWriter().VarUInt32(PacketId.BossEvent).VarInt64(boss).VarUInt32(2).ToArray()); // hide
+            packets.Add(new BedrockWriter().VarUInt32(PacketId.BossEvent).VarInt64(boss).Byte(2)
+                .String("").String("").Float32(0).Byte(0).Byte(0).ToArray()); // hide (every event carries every field)
         foreach (var objective in _objectives)
             packets.Add(new BedrockWriter().VarUInt32(RemoveObjectiveId).String(objective).ToArray());
         packets.Add(new BedrockWriter().VarUInt32(SetTitleId).VarInt32(0).String("").VarInt32(0).VarInt32(0).VarInt32(0)
@@ -798,15 +799,15 @@ public sealed class PlayerSession
     }
 
     // Rest of a PlayerList "add" entry after its UUID, as Bedrokia writes it (PlayerPackets.PlayerListAdd and Skin).
-    private static void SkipPlayerListEntry(ref BedrockReader r)
+    internal static void SkipPlayerListEntry(ref BedrockReader r)
     {
         r.VarInt64();
-        r.String();
-        r.String();
-        r.String();
+        r.String(); // name
+        r.String(); // xuid
+        r.String(); // PlayFab id (1.26.60: here, no longer in the skin)
+        r.String(); // platform chat id
         r.Bytes(4); // build platform
         r.String(); // skin id
-        r.String(); // play fab id
         r.ByteArray(); // resource patch
         r.Bytes(8);
         r.ByteArray(); // skin image

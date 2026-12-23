@@ -215,7 +215,7 @@ public static class PlayerPackets
         Check((uint)width, (uint)height, rgba);
         var patch = Encoding.UTF8.GetBytes("{\"geometry\":{\"default\":\"" + geometryName + "\"}}");
         return new BedrockWriter(rgba.Length + geometryJson.Length + 256)
-            .String(skinId).String("").ByteArray(patch)
+            .String(skinId).ByteArray(patch)
             .UInt32((uint)width).UInt32((uint)height).ByteArray(rgba)
             .VarUInt32(0) // animations
             .UInt32(0).UInt32(0).ByteArray([]) // no cape

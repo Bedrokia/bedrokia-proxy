@@ -31,6 +31,34 @@ public class ProxyTests
     }
 
     [Fact]
+    public void Writes_the_1_26_70_layouts()
+    {
+        Assert.Equal(new BedrockWriter().VarUInt32(143).UInt16(256).UInt16(0).Bool(false).Byte(0).Float32(0).Byte(0).ToArray(),
+            Packets.NetworkSettings(256));
+        Assert.Equal(new BedrockWriter().VarUInt32(85).String("a").UInt16(19132).Bool(false).Bool(false).Bool(false).ToArray(),
+            Packets.Transfer("a", 19132));
+        Assert.Equal(new BedrockWriter().VarUInt32(9).Bool(false).Byte(2).Byte(3).String("hi").VarUInt32(0).Bool(false)
+            .String("").String("").Bool(false).ToArray(), Packets.Text(TextType.Popup, "hi"));
+    }
+
+    [Fact]
+    public void Walks_every_player_list_entry()
+    {
+        var skin = PlayerPackets.CustomSkin("skin", 64, 64, new byte[64 * 64 * 4]);
+        var reader = new BedrockReader(PlayerPackets.PlayerListAdd(
+            [new(Guid.NewGuid(), 1, "One", "123", 7, skin), new(Guid.NewGuid(), 2, "Two", "456", 1, skin)]));
+        reader.VarUInt32();
+        Assert.Equal(2u, reader.VarUInt32());
+        for (var i = 0; i < 2; i++)
+        {
+            Assert.Equal(1u, reader.VarUInt32()); // add
+            reader.Bytes(17); // legacy action, UUID
+            PlayerSession.SkipPlayerListEntry(ref reader);
+        }
+        Assert.Equal(0, reader.Remaining);
+    }
+
+    [Fact]
     public void FindsTransferTargets()
     {
         var dir = Directory.CreateTempSubdirectory().FullName;

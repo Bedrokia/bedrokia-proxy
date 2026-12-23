@@ -98,8 +98,8 @@ public static class PacketId
 public static class ProtocolInfo
 {
     /// <summary>Not validated against a real client yet (see docs/ROADMAP.md).</summary>
-    public const int Version = 2225;
-    public const string GameVersion = "1.26.60";
+    public const int Version = 2259;
+    public const string GameVersion = "1.26.70";
 }
 
 public static class PlayStatus
@@ -157,6 +157,7 @@ public static class Packets
         .UInt16(compressionThreshold)
         .UInt16(0) // flate
         .Bool(false).Byte(0).Float32(0) // client throttling off
+        .Byte(0) // SCTP recovery profile: default (1.26.70, the client rejects a missing one)
         .ToArray();
 
     public static byte[] PlayStatus(int status) => Begin(PacketId.PlayStatus).Int32BE(status).ToArray();
@@ -170,6 +171,7 @@ public static class Packets
         .UInt16(port)
         .Bool(false) // reload the world: false keeps the loading screen short
         .Bool(false) // no gathering join info (optional)
+        .Bool(false) // no loading screen options (optional, 1.26.70)
         .ToArray();
 
     public static byte[] Disconnect(int reason, string message) => Begin(PacketId.Disconnect)
@@ -190,7 +192,7 @@ public static class Packets
         .VarUInt32(0) // packs
         .String(ProtocolInfo.GameVersion)
         .UInt32(0) // experiments
-        .Bool(false).Bool(false)
+        .Bool(false).Byte(0) // experiments toggled, editor pack types (1.26.70)
         .ToArray();
 
     public static byte[] JigsawStructureData() => Begin(PacketId.JigsawStructureData)
@@ -296,13 +298,15 @@ public static class Packets
     {
         var writer = Begin(PacketId.Text)
             .Bool(false) // needs translation
-            .Byte(type == TextType.Chat ? (byte)1 : (byte)0) // authored message / message only
+            .Byte(type switch { TextType.Chat => 1, TextType.Popup => 2, _ => 0 }) // authored message / with parameters / message only
             .Byte((byte)type);
         if (type == TextType.Chat)
             writer.String(source);
         // An empty text is a malformed packet for the client, which disconnects (an empty line in a plugin's help).
-        return writer.String(message.Length == 0 ? "§r" : message)
-            .String("") // xuid
+        writer.String(message.Length == 0 ? "§r" : message);
+        if (type == TextType.Popup)
+            writer.VarUInt32(0).Bool(false); // no parameters, not queued (1.26.70): the client crashes without them
+        return writer.String("") // xuid
             .String("") // platform chat id
             .Bool(false) // no filtered message
             .ToArray();
@@ -408,6 +412,7 @@ public static class Packets
     public static byte[] Emote(ulong runtimeId, string emoteId, byte flags) => Begin(PacketId.Emote)
         .VarUInt64(runtimeId)
         .String(emoteId)
+        .VarUInt32(0).String("").String("") // length in ticks, xuid, platform id
         .Byte(flags)
         .ToArray();
 }

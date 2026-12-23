@@ -118,7 +118,7 @@ public sealed class ResourcePacks
         var w = new BedrockWriter().VarUInt32(PacketId.ResourcePackStack).Bool(required).VarUInt32((uint)All.Count);
         foreach (var pack in All)
             w.String(pack.Uuid.ToString()).String(pack.Version).String("");
-        return w.String(ProtocolInfo.GameVersion).UInt32(0).Bool(false).Bool(false).ToArray();
+        return w.String(ProtocolInfo.GameVersion).UInt32(0).Bool(false).Byte(0).ToArray(); // no experiments, editor pack types (1.26.70)
     }
 
     public static byte[] DataInfoPacket(ResourcePack pack) =>

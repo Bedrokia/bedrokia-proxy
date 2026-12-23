@@ -79,6 +79,8 @@ public static class UiPackets
     /// <summary>
     /// ClientBoundDataStore (330): one "update" entry per property, sent as a string value. The update counters only
     /// grow, so the client never treats a new value as an old one.
+    /// ponytail: since 1.26.70 store and property are one flat variable name. How the client joins them is documented
+    /// nowhere: "store.property" is a guess, to be checked on a real client before a plugin relies on these screens.
     /// </summary>
     public static byte[] ClientboundDataStore(string storeName, IReadOnlyDictionary<string, string> updates)
     {
@@ -86,22 +88,20 @@ public static class UiPackets
         foreach (var (property, value) in updates)
         {
             var count = Interlocked.Increment(ref _updateCount);
-            writer.VarUInt32(ChangeTypeUpdate).String(storeName).String(property).String("") // path
-                .VarUInt32(ControlString).String(value).UInt32(count).UInt32(count);
+            writer.VarUInt32(ChangeTypeUpdate).String($"{storeName}.{property}")
+                .VarUInt32(ControlString).String(value).UInt32(count);
         }
         return writer.ToArray();
     }
 
     /// <summary>
-    /// Decodes ServerBoundDataStore (332): store, property, path, then a double, a bool or a string (returned as text,
-    /// "true"/"false" or an invariant number), then two update counters.
+    /// Decodes ServerBoundDataStore (332): variable name ("store.property"), then a double, a bool or a string (returned
+    /// as text, "true"/"false" or an invariant number), then the update counter.
     /// </summary>
     /// <exception cref="InvalidDataException">Unknown value type.</exception>
     public static (string StoreName, string Property, string Value) ReadServerboundDataStore(ref BedrockReader reader)
     {
-        var storeName = reader.String();
-        var property = reader.String();
-        reader.String(); // path
+        var variable = reader.String().Split('.', 2);
         var value = reader.VarUInt32() switch
         {
             ControlDouble => BitConverter.Int64BitsToDouble(BinaryPrimitives.ReadInt64LittleEndian(reader.Bytes(8)))
@@ -110,7 +110,7 @@ public static class UiPackets
             ControlString => reader.String(),
             var other => throw new InvalidDataException($"Unknown data store value type {other}."),
         };
-        reader.Bytes(8); // property and path update counters
-        return (storeName, property, value);
+        reader.Bytes(4); // update counter
+        return (variable[0], variable.Length > 1 ? variable[1] : "", value);
     }
 }
