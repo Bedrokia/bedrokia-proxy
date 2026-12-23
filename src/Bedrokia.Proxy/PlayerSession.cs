@@ -202,6 +202,7 @@ public sealed class PlayerSession
                 if (target?.Session is null || !target.NetworkReady || target.Buffer is not null)
                 {
                     changed = true; // nothing reaches a server that is not ready, or while the client switches
+                    AnswerContainerClose(packet);
                     continue;
                 }
                 var rewritten = EntityIds.Swap(packet, _clientSelf, target.Self);
@@ -213,6 +214,30 @@ public sealed class PlayerSession
                 session.Send(changed ? _current.Codec.EncodeBatch(forward) : batch);
             if (loadingScreenEnded && _current is { Buffer: not null } switching)
                 FinishSwitch(switching);
+        }
+    }
+
+    // The client closes its window when it changes dimension, and opens no other (inventory, menus) until that close is
+    // answered. No server gets it during a switch, so the proxy answers. Window 0xFF was never opened by a server.
+    internal static byte[]? ContainerCloseAnswer(byte[] packet)
+    {
+        var r = new BedrockReader(packet);
+        if ((r.VarUInt32() & 0x3FF) != PacketId.ContainerClose)
+            return null;
+        var (window, type) = (r.Byte(), r.Byte());
+        return window == 0xFF ? null : new BedrockWriter().VarUInt32(PacketId.ContainerClose).Byte(window).Byte(type).Bool(false).ToArray();
+    }
+
+    private void AnswerContainerClose(byte[] packet)
+    {
+        try
+        {
+            if (ContainerCloseAnswer(packet) is { } answer)
+                SendToClient(answer);
+        }
+        catch (InvalidDataException)
+        {
+            // Malformed: dropped like the rest.
         }
     }
 

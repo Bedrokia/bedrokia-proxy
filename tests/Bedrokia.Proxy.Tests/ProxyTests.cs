@@ -19,6 +19,35 @@ public class ProxyTests
     }
 
     [Fact]
+    public void Swaps_the_player_id_of_windows_links_and_player_lists()
+    {
+        static byte[] Open(long id) => new BedrockWriter().VarUInt32(46).Byte(3).Byte(0).BlockPos(-4, 70, 900).VarInt64(id).ToArray();
+        static byte[] Link(long id) => new BedrockWriter().VarUInt32(41).VarInt64(id).VarInt64(77).Byte(1).Bool(true).Bool(true).Float32(0).ToArray();
+        Assert.Equal(Open(5), EntityIds.Swap(Open(300), 300, 5));
+        Assert.Equal(Open(-1), EntityIds.Swap(Open(-1), 300, 5));
+        Assert.Equal(Link(5), EntityIds.Swap(Link(300), 300, 5));
+
+        var skin = PlayerPackets.CustomSkin("skin", 64, 64, new byte[64 * 64 * 4]);
+        Guid one = Guid.NewGuid(), two = Guid.NewGuid(), three = Guid.NewGuid();
+        byte[] List(long x, long y, long z) => PlayerPackets.PlayerListAdd([new(one, x, "One", "1", 7, skin), new(two, y, "Two", "2", 1, skin), new(three, z, "Three", "3", 1, skin)]);
+        Assert.Equal(List(5, 42, 300), EntityIds.Swap(List(300, 42, 5), 300, 5));
+        var other = List(1, 2, 3);
+        Assert.Same(other, EntityIds.Swap(other, 300, 5));
+
+        byte[] Add(long id) => PlayerPackets.AddPlayer(new(one, id, "One", "1", 7, skin), 1, 2, 3, 0, 0, 0);
+        Assert.Equal(Add(300), EntityIds.Swap(Add(5), 300, 5));
+    }
+
+    [Fact]
+    public void A_window_closed_during_a_switch_is_answered()
+    {
+        var close = new BedrockWriter().VarUInt32(47).Byte(3).Byte(0).Bool(true).ToArray();
+        Assert.Equal(new BedrockWriter().VarUInt32(47).Byte(3).Byte(0).Bool(false).ToArray(), PlayerSession.ContainerCloseAnswer(close));
+        Assert.Null(PlayerSession.ContainerCloseAnswer(new BedrockWriter().VarUInt32(47).Byte(0xFF).Byte(0).Bool(false).ToArray()));
+        Assert.Null(PlayerSession.ContainerCloseAnswer(Packets.RemoveActor(3)));
+    }
+
+    [Fact]
     public void LeavesOtherPacketsAndIdsAlone()
     {
         var other = Packets.RemoveActor(42);
