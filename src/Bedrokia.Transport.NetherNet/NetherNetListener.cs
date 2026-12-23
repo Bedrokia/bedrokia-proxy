@@ -211,11 +211,22 @@ public sealed class NetherNetListener : IDisposable
 
     internal static readonly (Org.BouncyCastle.X509.X509Certificate Cert, Org.BouncyCastle.Crypto.AsymmetricKeyParameter Key) DtlsKey = CreateDtlsKey();
 
-    private static (Org.BouncyCastle.X509.X509Certificate, Org.BouncyCastle.Crypto.AsymmetricKeyParameter) CreateDtlsKey()
+    // Our own self-signed certificate: SIPSorcery's is only valid 30 days, less than a server may run.
+    internal static (Org.BouncyCastle.X509.X509Certificate, Org.BouncyCastle.Crypto.AsymmetricKeyParameter) CreateDtlsKey()
     {
-        var (cert, key) = SIPSorcery.Net.SharpSRTP.DTLS.DtlsCertificateUtils.GenerateCertificate("bedrokia", DateTime.UtcNow.AddDays(-1), DateTime.UtcNow.AddYears(1), useRSA: false);
-        var x509 = new Org.BouncyCastle.X509.X509CertificateParser().ReadCertificate(cert.GetCertificateAt(0).GetEncoded());
-        return (x509, key);
+        var random = new Org.BouncyCastle.Security.SecureRandom();
+        var keys = new Org.BouncyCastle.Crypto.Generators.ECKeyPairGenerator();
+        keys.Init(new Org.BouncyCastle.Crypto.Parameters.ECKeyGenerationParameters(Org.BouncyCastle.Asn1.X9.X9ObjectIdentifiers.Prime256v1, random));
+        var pair = keys.GenerateKeyPair();
+        var name = new Org.BouncyCastle.Asn1.X509.X509Name("CN=bedrokia");
+        var generator = new Org.BouncyCastle.X509.X509V3CertificateGenerator();
+        generator.SetSerialNumber(new Org.BouncyCastle.Math.BigInteger(120, random).Add(Org.BouncyCastle.Math.BigInteger.One));
+        generator.SetIssuerDN(name);
+        generator.SetSubjectDN(name);
+        generator.SetNotBefore(DateTime.UtcNow.AddDays(-1));
+        generator.SetNotAfter(DateTime.UtcNow.AddYears(1));
+        generator.SetPublicKey(pair.Public);
+        return (generator.Generate(new Org.BouncyCastle.Crypto.Operators.Asn1SignatureFactory("SHA256WITHECDSA", pair.Private, random)), pair.Private);
     }
 
     internal static RTCCertificate2 CreateDtlsCertificate() => new() { Certificate = DtlsKey.Cert, PrivateKey = DtlsKey.Key };
