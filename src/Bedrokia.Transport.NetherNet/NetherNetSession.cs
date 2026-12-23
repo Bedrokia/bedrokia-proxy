@@ -11,6 +11,7 @@
 
 using System.Buffers;
 using System.Net;
+using System.Reflection;
 using System.Security.Cryptography;
 using SIPSorcery.Net;
 
@@ -37,6 +38,14 @@ public sealed class NetherNetSession
     /// </summary>
     public static readonly TimeSpan IdleTimeout = TimeSpan.FromMinutes(10);
 
+    // SIPSorcery sends 4 packets, then waits for a SACK or 50 ms: about 104 KB/s to a player far away, however good the
+    // link. 1 ms lets the congestion window (still reduced by a loss) decide the speed, and still spreads the packets.
+    private const int BurstPeriodMilliseconds = 1;
+    private static readonly FieldInfo DataSender = typeof(SctpAssociation).GetField("_dataSender", BindingFlags.NonPublic | BindingFlags.Instance)
+        ?? throw new MissingFieldException("SctpAssociation._dataSender (SIPSorcery changed)");
+    private static readonly FieldInfo BurstPeriod = typeof(SctpDataSender).GetField("_burstPeriodMilliseconds", BindingFlags.NonPublic | BindingFlags.Instance)
+        ?? throw new MissingFieldException("SctpDataSender._burstPeriodMilliseconds (SIPSorcery changed)");
+
     private readonly RTCPeerConnection _peer;
     private readonly Lock _sync = new();
     private readonly Timer _idleCheck;
@@ -50,6 +59,7 @@ public sealed class NetherNetSession
     internal NetherNetSession(RTCPeerConnection peer, IPEndPoint remoteEndPoint, ECDsa? peerKey)
     {
         _peer = peer;
+        BurstPeriod.SetValue(DataSender.GetValue(peer.sctp.RTCSctpAssociation), BurstPeriodMilliseconds);
         RemoteEndPoint = remoteEndPoint;
         PeerPublicKey = peerKey;
         peer.onconnectionstatechange += state =>
