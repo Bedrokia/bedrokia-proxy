@@ -36,7 +36,7 @@ public sealed class PlayerSession
     // What the client got as custom content (the first server's item list, its custom blocks with it): a server with
     // another list is reached by reconnecting to the proxy, the client cannot take a second list.
     private string? _clientContent;
-    private byte[]? _login, _chunkRadius;
+    private byte[]? _login, _chunkRadius, _skin; // _skin: changed in game, newer than the one of the login
     private long _clientSelf = -1;
     private int _clientDimension;
     private Backend? _current, _pending;
@@ -180,6 +180,8 @@ public sealed class PlayerSession
                     var id = PacketIdOf(packet);
                     if (id == PacketId.RequestChunkRadius)
                         _chunkRadius = packet;
+                    if (id == PacketId.PlayerSkin)
+                        _skin = packet;
                     if (id == PacketId.ServerBoundLoadingScreen)
                     {
                         var reader = new BedrockReader(packet);
@@ -541,6 +543,8 @@ public sealed class PlayerSession
                     {
                         backend.Initialised = true;
                         backend.Send(new BedrockWriter().VarUInt32(PacketId.SetLocalPlayerAsInitialised).VarUInt64((ulong)backend.Self).ToArray());
+                        if (_skin is not null)
+                            backend.Send(_skin);
                     }
                     else if (status is not (PlayStatus.LoginSuccess or PlayStatus.PlayerSpawn))
                         backend.Session?.Disconnect($"refused (status {status})");
