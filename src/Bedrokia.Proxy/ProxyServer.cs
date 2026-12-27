@@ -42,6 +42,18 @@ public sealed class ProxyServer(ProxyConfig config)
     public BackendServer? TakeRoute(string xuid) =>
         _routes.TryRemove(xuid, out var route) && route.Until > DateTime.UtcNow && Config.Find(route.Server.Name) is { } server ? server : null;
 
+    // When each player was last reconnected on a server's demand: kept here, the session does not survive it.
+    private readonly ConcurrentDictionary<string, DateTime> _reloads = new();
+
+    /// <summary>False when the player was already reconnected less than 10 seconds ago.</summary>
+    internal bool TryReload(string xuid, DateTime now)
+    {
+        if (_reloads.TryGetValue(xuid, out var last) && now - last < TimeSpan.FromSeconds(10))
+            return false;
+        _reloads[xuid] = now;
+        return true;
+    }
+
     public static void Log(string message) => Console.WriteLine($"[{DateTime.Now:HH:mm:ss}] {message}");
 
     public async Task RunAsync(CancellationToken stop)

@@ -21,7 +21,7 @@ namespace Bedrokia.Proxy;
 public sealed class PlayerSession
 {
     private const uint ChangeDimensionId = 61, SetDifficultyId = 60, StopSoundId = 87, SetTitleId = 88, AddPaintingId = 22,
-        RemoveObjectiveId = 106, SetDisplayObjectiveId = 107, ResourcePackDataInfoId = 82, AvailableActorIdentifiersId = 119, AddActorId = 13, AddItemActorId = 15;
+        RemoveObjectiveId = 106, SetDisplayObjectiveId = 107, ResourcePackDataInfoId = 82, AvailableActorIdentifiersId = 119, AddActorId = 13, AddItemActorId = 15, ScriptMessageId = 177;
     private const uint CraftingDataId = 52, TrimDataId = 302;
     private const int DimensionChangeDone = 14, CompressionThreshold = 256, MaxPacketsPerBatch = 64;
     private static readonly TimeSpan FakeDimensionWait = TimeSpan.FromMilliseconds(1500);
@@ -33,6 +33,8 @@ public sealed class PlayerSession
     private bool _closed, _loggedIn, _packsPhase;
     private string _xuid = "";
     private BackendServer? _loginTarget;
+    private PlayerPack? _playerPack;
+    private ResourcePacks _packs; // the common ones and the player's own, during the login
 
     // What the client got as custom content (the first server's item list, its custom blocks with it): a server with
     // another list is reached by reconnecting to the proxy, the client cannot take a second list.
@@ -52,6 +54,7 @@ public sealed class PlayerSession
     public PlayerSession(ProxyServer proxy, NetherNetSession client)
     {
         _proxy = proxy;
+        _packs = proxy.Packs;
         _client = client;
         client.PacketReceived += (_, batch) => OnClientBatch(batch);
     }
@@ -288,7 +291,9 @@ public sealed class PlayerSession
         ProxyServer.Log($"{Name} ({(identity.Authenticated ? "xuid " + identity.Xuid : "not authenticated")}) joined from {_client.RemoteEndPoint}, sent to {_loginTarget.Name}.");
         // The proxy's resource packs first (downloaded once, the same on every server), then the server.
         _packsPhase = true;
-        SendToClient(Packets.PlayStatus(PlayStatus.LoginSuccess), _proxy.Packs.InfoPacket(_proxy.Config.ForceResourcePacks));
+        _playerPack = new PlayerPack("player_packs", _xuid);
+        _packs = _proxy.Packs.With(_playerPack.Load());
+        SendToClient(Packets.PlayStatus(PlayStatus.LoginSuccess), _packs.InfoPacket(_proxy.Config.ForceResourcePacks));
     }
 
     // ResourcePackClientResponse: 0 refused, 1 send packs, 2 all downloaded, 3 completed; then the chunk requests.
@@ -296,7 +301,7 @@ public sealed class PlayerSession
     {
         var reader = new BedrockReader(packet);
         var id = reader.VarUInt32() & 0x3FF;
-        var packs = _proxy.Packs;
+        var packs = _packs;
         var required = _proxy.Config.ForceResourcePacks;
         if (id == ResourcePacks.ChunkRequestId)
         {
@@ -332,6 +337,7 @@ public sealed class PlayerSession
             }
             case 3: // completed: the server now, which never sends its own packs to the client
                 _packsPhase = false;
+                _packs = _proxy.Packs; // frees the player's own
                 Connect(_loginTarget ?? _proxy.Config.DefaultServer, first: true);
                 return;
             default: // refused (not required) or all downloaded
@@ -613,6 +619,13 @@ public sealed class PlayerSession
             return packet; // a server outside the proxy: the client really leaves
         }
 
+        // Only here, on packets of the server: the same ones from the client have no effect on the proxy.
+        if (id == ScriptMessageId && reader.String() is PlayerPack.PartMessage or PlayerPack.ReloadMessage)
+        {
+            OnProxyMessage(backend, packet);
+            return null;
+        }
+
         var rewritten = EntityIds.Swap(packet, backend.Self, _clientSelf);
         Track(rewritten, id);
         return rewritten;
@@ -629,6 +642,33 @@ public sealed class PlayerSession
         ProxyServer.Log($"{Name}: {backend.Server.Name} has other items and blocks than {_current?.Server.Name}: reconnecting the client to it.");
         Message($"§7Chargement de §f{backend.Server.Name}§7...");
         SendToClient(Packets.Transfer(_proxy.PublicHost!, (ushort)_proxy.Config.Port));
+    }
+
+    private void OnProxyMessage(Backend backend, byte[] packet)
+    {
+        try
+        {
+            var reader = new BedrockReader(packet);
+            reader.VarUInt32();
+            if (reader.String() == PlayerPack.ReloadMessage)
+                Reload(backend);
+            else if (_playerPack?.Receive(reader.String()) is { } result)
+                ProxyServer.Log($"{Name}: {result}");
+        }
+        catch (InvalidDataException e)
+        {
+            ProxyServer.Log($"{Name}: malformed message from {backend.Server.Name}: {e.Message}"); // still not for the client
+        }
+    }
+
+    // The client takes its resource packs when it joins: it reconnects to the proxy, back to the same server.
+    private void Reload(Backend backend)
+    {
+        if (_proxy.PublicHost is null || _pending is not null || backend.Buffer is not null || !_proxy.TryReload(_xuid, DateTime.UtcNow))
+            return;
+        _proxy.RouteNextLogin(_xuid, backend.Server);
+        ProxyServer.Log($"{Name}: reconnecting to {backend.Server.Name} for the player's resource pack.");
+        SendToClient(Packets.Transfer(_proxy.PublicHost, (ushort)_proxy.Config.Port));
     }
 
     private static byte[] ResourcePackResponse(byte response) =>

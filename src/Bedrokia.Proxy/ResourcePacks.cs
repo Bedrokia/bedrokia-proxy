@@ -65,6 +65,10 @@ public sealed class ResourcePacks
         return new ResourcePacks(packs);
     }
 
+    /// <summary>These packs with a player's own above them: the first of the stack is the top one, it overrides the next ones.</summary>
+    internal ResourcePacks With(ResourcePack? own) =>
+        own is null || All.Any(p => p.Uuid == own.Uuid) ? this : new ResourcePacks([own, .. All]);
+
     public ResourcePack? ById(string id) => All.FirstOrDefault(p => p.Id == id || p.Uuid.ToString() == id.Split('_')[0]);
 
     private static byte[] ZipFolder(string folder)
@@ -75,7 +79,7 @@ public sealed class ResourcePacks
     }
 
     // manifest.json at the root of the zip or in its single top folder.
-    private static ResourcePack? Read(byte[] data, string fallbackName)
+    internal static ResourcePack? Read(byte[] data, string fallbackName)
     {
         using var zip = new ZipArchive(new MemoryStream(data), ZipArchiveMode.Read);
         var entry = zip.Entries.Where(e => e.Name.Equals("manifest.json", StringComparison.OrdinalIgnoreCase))

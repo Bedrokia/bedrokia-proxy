@@ -62,6 +62,11 @@ Mets les packs (`.zip`, `.mcpack` ou dossiers) dans `resource_packs/` **du proxy
 fois en rejoignant le proxy, et ils servent sur tous les serveurs : les packs des serveurs ne sont plus envoyés.
 `force-resources=on` dans `proxy.properties` oblige à les accepter.
 
+Un serveur peut aussi donner à un joueur un pack à lui (2 Mo au plus), gardé dans `player_packs/<xuid>.zip` et placé
+au-dessus des packs communs à la connexion suivante. Il l'envoie au proxy par des paquets ScriptMessage :
+`bedrokia:player_pack` avec `<index à partir de 0>/<nombre>/<sha256 du zip>/<partie en base64>` (nombre 0 : retire le
+pack), puis `bedrokia:reload` pour reconnecter le joueur au même serveur (une fois toutes les 10 secondes au plus).
+
 Objets et blocs personnalisés : le jeu ne reçoit leur liste qu'une fois par connexion. Entre deux serveurs qui ont
 la même liste, le changement est instantané. Vers un serveur qui en a une autre (par exemple du lobby vers un faction
 avec ses plugins), le proxy fait reconnecter le jeu directement sur ce serveur : quelques secondes de chargement, et

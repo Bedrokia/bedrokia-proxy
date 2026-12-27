@@ -14,6 +14,7 @@ out/
 /plugins/
 /plugin_data/
 /resource_packs/
+/player_packs/
 /worlds/
 /server.properties
 /server.log
