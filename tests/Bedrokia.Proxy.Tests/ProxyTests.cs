@@ -48,6 +48,19 @@ public class ProxyTests
     }
 
     [Fact]
+    public void Recipes_the_client_already_has_are_not_sent_again()
+    {
+        static byte[] Recipes(byte content) => new BedrockWriter().VarUInt32(52).Byte(content).ToArray();
+        var had = new Dictionary<uint, string>();
+        Assert.False(PlayerSession.IsRepeated(had, Recipes(1)));
+        Assert.True(PlayerSession.IsRepeated(had, Recipes(1)));
+        Assert.False(PlayerSession.IsRepeated(had, Recipes(2))); // another server, other recipes
+        Assert.False(PlayerSession.IsRepeated(had, Recipes(1))); // and back: the client only has the last ones
+        Assert.False(PlayerSession.IsRepeated(had, Packets.RemoveActor(3)));
+        Assert.False(PlayerSession.IsRepeated(had, Packets.RemoveActor(3)));
+    }
+
+    [Fact]
     public void LeavesOtherPacketsAndIdsAlone()
     {
         var other = Packets.RemoveActor(42);

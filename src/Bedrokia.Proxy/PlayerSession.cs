@@ -22,6 +22,7 @@ public sealed class PlayerSession
 {
     private const uint ChangeDimensionId = 61, SetDifficultyId = 60, StopSoundId = 87, SetTitleId = 88, AddPaintingId = 22,
         RemoveObjectiveId = 106, SetDisplayObjectiveId = 107, ResourcePackDataInfoId = 82, AvailableActorIdentifiersId = 119, AddActorId = 13, AddItemActorId = 15;
+    private const uint CraftingDataId = 52, TrimDataId = 302;
     private const int DimensionChangeDone = 14, CompressionThreshold = 256, MaxPacketsPerBatch = 64;
     private static readonly TimeSpan FakeDimensionWait = TimeSpan.FromMilliseconds(1500);
 
@@ -459,6 +460,7 @@ public sealed class PlayerSession
                 backend.Buffer.AddRange(output);
             else if (backend == _current)
             {
+                changed |= output.RemoveAll(AlreadyHas) > 0;
                 if (changed)
                     SendToClient([.. output]);
                 else
@@ -466,6 +468,25 @@ public sealed class PlayerSession
             }
         }
     }
+
+    // Every server sends its recipes and creative items at spawn (nearly 1 MB): a client that reads them again freezes
+    // for a moment on each switch. It keeps them for its whole connection, so the same list is not sent twice.
+    // Only called on what is about to be sent: a list dropped with an aborted switch is not one the client has.
+    private bool AlreadyHas(byte[] packet) => IsRepeated(_lists, packet);
+
+    internal static bool IsRepeated(Dictionary<uint, string> had, byte[] packet)
+    {
+        var id = new BedrockReader(packet).VarUInt32() & 0x3FF;
+        if (id is not (CraftingDataId or PacketId.CreativeContent or TrimDataId))
+            return false;
+        var hash = ContentOf(packet);
+        if (had.TryGetValue(id, out var last) && last == hash)
+            return true;
+        had[id] = hash;
+        return false;
+    }
+
+    private readonly Dictionary<uint, string> _lists = [];
 
     // One packet from a server: what the client gets instead (the packet itself, a rewritten copy, or null).
     private byte[]? FromServer(Backend backend, byte[] packet)
@@ -700,6 +721,7 @@ public sealed class PlayerSession
         packets.Add(Packets.SetPlayerGameType(start.GameMode));
         packets.Add(new BedrockWriter().VarUInt32(SetDifficultyId).VarUInt32((uint)start.Difficulty).ToArray());
         packets.Add(Packets.MovePlayer(_clientSelf, start.X, start.Y, start.Z, 0, 0, 0, teleport: true, onGround: false));
+        backend.Buffer.RemoveAll(AlreadyHas);
         packets.AddRange(backend.Buffer);
         backend.Buffer = null;
         SendToClient([.. packets]);
